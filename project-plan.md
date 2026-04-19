@@ -1,5 +1,26 @@
 # Science Canvas — live-authored tldraw lab
 
+## Progress
+
+All phases are scaffolded and typecheck-clean. Tested end-to-end via curl (API) and the browser (UI) on 2026-04-19.
+
+- **Phase 0 — HMR spike** — ✅ merged into Phase 1 rather than kept as a throwaway. All three open risks resolved during implementation (see "Phase 0 risks — resolved" below).
+- **Phase 1 — Registry + DFT example** — ✅ registry via `import.meta.glob`, DFT matrix shape with zod params + resizable SVG grid, `<Tldraw>` keyed on `registry.version`.
+- **Phase 2 — Sidebar catalog + ParamForm + drag-drop** — ✅ shipped. Drag-drop via native HTML5 on a wrapper `div` (custom MIME), not `registerExternalContentHandler` (closed union).
+- **Phase 3 — ESC levels + full-page catalog** — ✅ shipped. ESC is a `window` capture-phase handler, not local per overlay (focus-state robustness).
+- **Phase 4 — Canvas library + versioning** — ✅ shipped. Vite-plugin backend with autosave, named save, branch, restore, history. `simple-git` commits per named action.
+
+### Discoveries from first round of live testing
+
+- **Stale `currentId` in localStorage** survives canvas-folder deletion on disk. Now handled: server returns `404` (not `500`) for missing canvases and logs other failures to the dev console; `useCanvasLibrary` has a heal effect at the end of the hook that switches to the first available canvas when the selected one disappears; `App.tsx` catches `ApiError { status: 404 }` from `load`/`autosave`/`save` and triggers a library refresh.
+- **HMR hook-order trap**: inserting a new hook in the *middle* of an existing custom hook produced React's "order of hooks" error because the mounted component's hook indices didn't match the new function. Convention going forward: **new hooks go at the end of the custom-hook body** so earlier indices stay stable across HMR.
+
+### Still pending
+
+- **HMR validation in the browser**: add a *new* shape folder while the dev server is running and confirm `editor.createShape({ type: newType })` works after the auto-remount. (Phase 0 risk #1 was designed around this; the `key={registry.version}` remount is in, but the runtime test is still outstanding.)
+- **Full walkthrough of §Verification below** — catalog drop math, save→branch→restore flow, ESC cycling from various focus states.
+- **Git noise**: after any real development session, `canvases/*` commits will dominate `git log`. Plan's escape hatch (orphan branch or nested repo) remains deferred until it bites.
+
 ## Context
 
 `science-canvas` is currently an empty repo. The user wants a single-developer infinite-canvas app built on the tldraw SDK where Claude Code is a first-class collaborator: Claude edits the object library on disk, Vite HMR pushes those edits into the running tab without a page reload, and Claude then inserts shape instances via the tldraw MCP `exec` tool. Around that core loop the app needs (a) a live object catalog that reflects whatever is in the library, (b) a canvas library where individual canvases live as git-tracked JSON with branchable history and in-app tags, and (c) smooth UI for moving between canvas / sidebar catalog / full-page catalog (ESC cycles down one level).

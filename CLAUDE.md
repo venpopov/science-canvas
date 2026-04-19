@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repo status
 
-Phases 0–4 scaffolded in a single pass. The full stack (Vite + React + TS + tldraw), shape registry, DFT matrix example, sidebar + full-page catalog, drag-drop insertion, selected-shape param editor, and Vite-plugin canvas library (autosave + named saves + branch + restore via `simple-git`) are in. Not yet validated in a real browser end-to-end — the next session should run `npm install && npm run dev`, open localhost:5173, and walk through the verification checklist in `project-plan.md` §Verification.
+Phases 0–4 scaffolded and partially verified in the browser. Stack (Vite + React + TS + tldraw v4), shape registry + DFT matrix, sidebar + full-page catalog, drag-drop insertion, selected-shape param editor, and the Vite-plugin canvas library (autosave + named saves + branch + restore via `simple-git`) are all wired and work end-to-end via curl + initial UI testing. First live round surfaced and fixed: stale-`currentId` handling (server 404 + client heal effect) and an HMR hook-order pitfall. See `project-plan.md` §Progress for the current phase table and what's still pending (the big one is the live HMR-add-a-new-shape test).
 
-No test framework is prescribed; `npm run typecheck` runs `tsc --noEmit`.
+Dev loop: `npm install && npm run dev`. Typecheck: `npm run typecheck`. No test framework.
 
 ## Phased build — do not leap ahead
 
@@ -39,11 +39,16 @@ These are the decisions that hold the design together. Don't quietly revise them
 - `src/` — edited by the user or Claude directly. Commits come from normal git workflow.
 - `canvases/` — written **only** by the server plugin's `/api/canvases/*` handlers. Never hand-edit. If merged history between code and canvas data becomes noisy, the plan allows moving `canvases/` to an orphan branch or nested repo.
 
-## Phase 0 open risks to validate before committing to the layout
+## Phase 0 risks — status
 
-1. Does `<Tldraw shapeUtils={...}>` rebind new types on prop change, or is the `key={registryVersion}` remount required? Test by adding a third shape folder at runtime and calling `editor.createShape({ type: 'third' })`.
-2. How does the MCP `exec` tool reach the editor? Confirm `editor` is in the eval scope before adding any side-channel glue.
-3. Does `registerExternalContentHandler` accept custom MIME types, or must the sidebar hijack `'text'`? Check against the tldraw **Drag and drop tray** example during Phase 2.
+1. **`shapeUtils` rebind behavior** — handled defensively with `key={registry.version}` on `<Tldraw>`. Live test (add a new shape folder while dev server runs, call `editor.createShape({ type: newType })`) is **still outstanding**. If you're touching the registry, run that test.
+2. **MCP `exec` editor access** — resolved. The tldraw MCP server injects `editor` into the eval scope. No `window.__editor` glue shipped.
+3. **Custom MIME types via `registerExternalContentHandler`** — resolved: `TLExternalContent` is a closed union. We use native HTML5 DnD on a wrapper `div` instead.
+
+## Conventions worth remembering
+
+- **Add new hooks at the *end* of a custom-hook body**, not the middle. Changing earlier indices breaks HMR's hook-order check; the user has to hard-reload to recover. Learned the hard way when inserting a heal effect into `useCanvasLibrary`.
+- **Server routes return 404 for `ENOENT`**, 500 + console.error for anything else. Client `ApiError` carries the status so callers can branch.
 
 ## Reference
 
