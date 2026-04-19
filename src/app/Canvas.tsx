@@ -1,5 +1,4 @@
-import type { DragEvent } from 'react'
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Tldraw, type Editor, type TLStoreSnapshot } from 'tldraw'
 import { registry } from '../shapes/registry'
 import { DRAG_MIME, type DragPayload } from '../catalog/dnd'
@@ -23,6 +22,9 @@ export function Canvas({
 }: CanvasProps) {
   const editorRef = useRef<Editor | null>(null)
   const autosaveTimer = useRef<number | null>(null)
+  const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const onShapeDroppedRef = useRef(onShapeDropped)
+  onShapeDroppedRef.current = onShapeDropped
 
   const handleMount = useCallback(
     (editor: Editor) => {
@@ -54,18 +56,41 @@ export function Canvas({
     [initialDocument, onAutosave, onMount],
   )
 
-  const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
-    if (Array.from(e.dataTransfer.types).includes(DRAG_MIME)) {
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'copy'
-    }
-  }, [])
+  // Native dragover/drop listeners in *capture* phase. Tldraw's own
+  // dragover handler runs on child elements and doesn't recognize our
+  // custom MIME, so it never calls preventDefault — without capture
+  // phase the browser refuses the drop before our wrapper can react.
+  useEffect(() => {
+    const el = wrapperRef.current
+    if (!el) return
 
-  const handleDrop = useCallback(
-    (e: DragEvent<HTMLDivElement>) => {
-      const raw = e.dataTransfer.getData(DRAG_MIME)
+    const ourMimeIsPresent = (e: DragEvent) => {
+      const types = e.dataTransfer?.types
+      if (!types) return false
+      for (let i = 0; i < types.length; i++) {
+        if (types[i] === DRAG_MIME) return true
+      }
+      return false
+    }
+
+    const onDragOver = (e: DragEvent) => {
+      if (!ourMimeIsPresent(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    }
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!ourMimeIsPresent(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+
+    const onDrop = (e: DragEvent) => {
+      const raw = e.dataTransfer?.getData(DRAG_MIME)
       if (!raw) return
       e.preventDefault()
+      e.stopPropagation()
 
       const editor = editorRef.current
       if (!editor) return
@@ -88,17 +113,21 @@ export function Canvas({
         y: point.y - h / 2,
         props: payload.defaultProps,
       } as Parameters<Editor['createShape']>[0])
-      onShapeDropped?.()
-    },
-    [onShapeDropped],
-  )
+      onShapeDroppedRef.current?.()
+    }
+
+    el.addEventListener('dragenter', onDragEnter, { capture: true })
+    el.addEventListener('dragover', onDragOver, { capture: true })
+    el.addEventListener('drop', onDrop, { capture: true })
+    return () => {
+      el.removeEventListener('dragenter', onDragEnter, { capture: true })
+      el.removeEventListener('dragover', onDragOver, { capture: true })
+      el.removeEventListener('drop', onDrop, { capture: true })
+    }
+  }, [])
 
   return (
-    <div
-      style={{ position: 'absolute', inset: 0 }}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-    >
+    <div ref={wrapperRef} style={{ position: 'absolute', inset: 0 }}>
       <Tldraw
         key={`${registry.version}-${canvasId}`}
         shapeUtils={registry.utils}
