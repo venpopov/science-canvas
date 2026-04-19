@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef } from 'react'
 import { Tldraw, type Editor, type TLStoreSnapshot } from 'tldraw'
 import { registry } from '../shapes/registry'
 import { DRAG_MIME, type DragPayload } from '../catalog/dnd'
+import { SlotBindingUtil } from '../bindings/slot'
+import { isRelevantShapeType, syncTransforms } from './syncTransforms'
+
+const BINDING_UTILS = [SlotBindingUtil] as const
 
 interface CanvasProps {
   canvasId: string
@@ -34,7 +38,7 @@ export function Canvas({
         editor.loadSnapshot({ document: initialDocument })
       }
 
-      const unlisten = editor.store.listen(
+      const unlistenAutosave = editor.store.listen(
         () => {
           if (autosaveTimer.current !== null) {
             window.clearTimeout(autosaveTimer.current)
@@ -47,10 +51,44 @@ export function Canvas({
         { scope: 'document', source: 'user' },
       )
 
+      // Debounced sync: after shape/binding changes settle and pointer
+      // is released, re-evaluate slot snapping + output recomputation.
+      let syncTimer: number | null = null
+      const scheduleSync = () => {
+        if (syncTimer !== null) window.clearTimeout(syncTimer)
+        syncTimer = window.setTimeout(() => {
+          syncTransforms(editor)
+          syncTimer = null
+        }, 60)
+      }
+
+      const unlistenShape = editor.sideEffects.registerAfterChangeHandler(
+        'shape',
+        (_prev, next) => {
+          if (isRelevantShapeType(next.type)) scheduleSync()
+        },
+      )
+      const unlistenShapeCreate = editor.sideEffects.registerAfterCreateHandler(
+        'shape',
+        (shape) => {
+          if (isRelevantShapeType(shape.type)) scheduleSync()
+        },
+      )
+      const unlistenShapeDelete = editor.sideEffects.registerAfterDeleteHandler(
+        'shape',
+        (shape) => {
+          if (isRelevantShapeType(shape.type)) scheduleSync()
+        },
+      )
+
       onMount?.(editor)
       return () => {
         if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
-        unlisten()
+        if (syncTimer !== null) window.clearTimeout(syncTimer)
+        unlistenAutosave()
+        unlistenShape()
+        unlistenShapeCreate()
+        unlistenShapeDelete()
       }
     },
     [initialDocument, onAutosave, onMount],
@@ -131,6 +169,7 @@ export function Canvas({
       <Tldraw
         key={`${registry.version}-${canvasId}`}
         shapeUtils={registry.utils}
+        bindingUtils={BINDING_UTILS}
         persistenceKey={`science-canvas-${canvasId}`}
         onMount={handleMount}
       />

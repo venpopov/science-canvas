@@ -50,6 +50,24 @@
       "parentId": "page:page",
       "index": "a1fGMPSV",
       "typeName": "shape"
+    },
+    "shape:CY8oZmTHaVehrqNT1yTa1": {
+      "x": 280.0909118652344,
+      "y": 54,
+      "rotation": 0,
+      "isLocked": false,
+      "opacity": 1,
+      "meta": {},
+      "id": "shape:CY8oZmTHaVehrqNT1yTa1",
+      "type": "dft-matrix",
+      "props": {
+        "n": 8,
+        "w": 240,
+        "h": 240
+      },
+      "parentId": "page:page",
+      "index": "a22cQjZV",
+      "typeName": "shape"
     }
   },
   "schema": {
