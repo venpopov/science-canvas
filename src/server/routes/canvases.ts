@@ -104,8 +104,10 @@ export function canvasRoutes() {
 
       return sendJSON(res, 404, { error: 'not found' })
     } catch (err) {
-      const msg = (err as Error)?.message ?? 'server error'
-      sendJSON(res, 500, { error: msg })
+      const e = err as NodeJS.ErrnoException
+      const status = e?.code === 'ENOENT' ? 404 : 500
+      if (status === 500) console.error('[canvases]', e)
+      sendJSON(res, status, { error: e?.message ?? 'server error', code: e?.code })
       void next
     }
   }

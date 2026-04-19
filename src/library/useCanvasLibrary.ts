@@ -25,12 +25,26 @@ export interface CanvasRecord {
 
 const CURRENT_ID_KEY = 'science-canvas:currentId'
 
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/canvases${path}`, {
     headers: init?.body ? { 'content-type': 'application/json' } : undefined,
     ...init,
   })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    let body: { error?: string } = {}
+    try {
+      body = await res.json()
+    } catch {
+      // ignore parse error
+    }
+    throw new ApiError(res.status, body.error ?? `${res.status} ${res.statusText}`)
+  }
   return res.json()
 }
 
@@ -77,6 +91,7 @@ export function useCanvasLibrary() {
 
   useEffect(() => {
     if (currentId) localStorage.setItem(CURRENT_ID_KEY, currentId)
+    else localStorage.removeItem(CURRENT_ID_KEY)
   }, [currentId])
 
   const load = useCallback(async (id: string) => {
@@ -143,6 +158,17 @@ export function useCanvasLibrary() {
     const { history } = await api<{ history: string[] }>(`/${id}/history`)
     return history
   }, [])
+
+  // Heal if the currently-selected canvas disappears from the list
+  // (e.g. deleted on disk while the tab was open). Placed at the end of
+  // the hook so adding new effects in future doesn't shift earlier hook
+  // indices (avoids gratuitous HMR hook-order errors).
+  useEffect(() => {
+    if (loading) return
+    if (currentId && !list.some((c) => c.id === currentId)) {
+      setCurrentId(list[0]?.id ?? null)
+    }
+  }, [list, currentId, loading])
 
   return {
     list,

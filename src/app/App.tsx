@@ -6,7 +6,7 @@ import { FullPage } from '../catalog/FullPage'
 import { SelectedShapePanel } from '../shape-panel/SelectedShapePanel'
 import { LibraryPanel } from '../library/LibraryPanel'
 import { SaveDialog } from '../library/SaveDialog'
-import { useCanvasLibrary } from '../library/useCanvasLibrary'
+import { useCanvasLibrary, ApiError } from '../library/useCanvasLibrary'
 
 type Level = 0 | 1 | 2
 
@@ -26,14 +26,26 @@ export function App() {
   useEffect(() => {
     if (!library.currentId) return
     let cancelled = false
-    library.load(library.currentId).then((r) => {
-      if (cancelled) return
-      setCanvasData({
-        id: library.currentId!,
-        document: (r.document as TLStoreSnapshot | null) ?? null,
-        nonce: reloadNonce,
+    library
+      .load(library.currentId)
+      .then((r) => {
+        if (cancelled) return
+        setCanvasData({
+          id: library.currentId!,
+          document: (r.document as TLStoreSnapshot | null) ?? null,
+          nonce: reloadNonce,
+        })
       })
-    })
+      .catch((err) => {
+        if (cancelled) return
+        if (err instanceof ApiError && err.status === 404) {
+          // Stale currentId — the heal effect in useCanvasLibrary will
+          // pick a valid one after the refresh.
+          library.refresh().catch(() => {})
+          return
+        }
+        console.error('load canvas failed', err)
+      })
     return () => {
       cancelled = true
     }
@@ -65,6 +77,10 @@ export function App() {
     (document: TLStoreSnapshot) => {
       if (!library.currentId) return
       library.autosave(library.currentId, document).catch((err) => {
+        if (err instanceof ApiError && err.status === 404) {
+          library.refresh().catch(() => {})
+          return
+        }
         console.error('autosave failed', err)
       })
     },
@@ -73,8 +89,18 @@ export function App() {
 
   const handleSave = async (tag: string) => {
     if (!library.currentId) return
-    await library.save(library.currentId, tag)
-    setSaveDialogOpen(false)
+    try {
+      await library.save(library.currentId, tag)
+      setSaveDialogOpen(false)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        window.alert('This canvas no longer exists on disk. Reloading the list…')
+        await library.refresh()
+        setSaveDialogOpen(false)
+        return
+      }
+      window.alert(`Save failed: ${(err as Error).message}`)
+    }
   }
 
   const handleNew = async () => {
