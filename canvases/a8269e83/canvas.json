@@ -52,8 +52,8 @@
       "typeName": "shape"
     },
     "shape:EYVr-lmK6vDaET_V39zs_": {
-      "x": 266.484375,
-      "y": 219.77272033691406,
+      "x": 288.39129638671875,
+      "y": 254.66261291503906,
       "rotation": 0,
       "isLocked": false,
       "opacity": 1,
@@ -61,7 +61,7 @@
       "id": "shape:EYVr-lmK6vDaET_V39zs_",
       "type": "geo",
       "props": {
-        "w": 117.59234619140625,
+        "w": 103.89208984375,
         "h": 124.60935974121094,
         "geo": "rectangle",
         "dash": "draw",
