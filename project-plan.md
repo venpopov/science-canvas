@@ -95,14 +95,17 @@ export interface ShapeMeta<Schema extends z.ZodObject<any>> {
 
 ## Catalog → canvas insertion (drag-and-drop)
 
-Sidebar tiles are HTML5-draggable elements. On `dragstart` they set a custom MIME type with the shape id + default props (JSON). On the tldraw side, register an external content handler during `onMount`:
+Sidebar tiles are HTML5-draggable elements. On `dragstart` they set a custom MIME type (`application/x-science-canvas-shape`) with the shape id + default props (JSON).
 
-```ts
-editor.registerExternalContentHandler('text', ({ point, text }) => { ... })
-// or a custom type — tldraw supports user-defined content via the same API
+Drop handling lives on a wrapper `div` around `<Tldraw>` — **not** `registerExternalContentHandler`. We discovered during Phase 2 that `TLExternalContent` is a closed union (`embed | excalidraw | files | text | tldraw | url`); there is no "custom" type and hijacking `'text'` would break paste-a-link-to-create-a-bookmark semantics. Native `onDrop` is simpler and fully controllable:
+
+```tsx
+<div onDragOver={allowIfOurMime} onDrop={createShapeAtPointer}>
+  <Tldraw ... />
+</div>
 ```
 
-Canonical pattern: the **Drag and drop tray** example on tldraw.dev. This gives drop-point placement (not origin-relative) for free and matches the SDK's content-insertion pipeline. Wrap the resulting `createShape` call in `editor.markHistoryStoppingPoint()` so each drop is a clean undo boundary.
+On drop, compute the drop point with `editor.screenToPage({ x: clientX, y: clientY })` and call `editor.markHistoryStoppingPoint('insert-shape')` before `editor.createShape` so each drop is a clean undo boundary.
 
 ## Canvas library + versioning
 
@@ -126,7 +129,7 @@ Canonical pattern: the **Drag and drop tray** example on tldraw.dev. This gives 
 - `level: 0 | 1 | 2` in `App.tsx` (single source of truth).
 - Level 0 = canvas only. Level 1 = canvas + left sidebar catalog. Level 2 = full-page catalog overlay.
 - Sidebar library icon toggles 0 ↔ 1. Expand icon in the sidebar header goes 1 → 2. Collapse icon in the full page goes 2 → 1. Selecting a shape in either view decrements the level (catalog closes back to canvas / sidebar).
-- **ESC handling is local, not global.** Each overlay root (sidebar container at level 1, full-page container at level 2) owns its own `onKeyDown`. At level 0 we don't intercept at all, so tldraw's built-in ESC handling runs untouched. This avoids the fragile "stop propagation on window" ordering problem.
+- **ESC uses a `window` capture-phase handler in `App.tsx`.** At `level > 0` the handler calls `preventDefault` + `stopPropagation` and decrements the level. At `level === 0` it no-ops so tldraw's own ESC (deselect / cancel tool) runs normally. The earlier draft of this plan specified local `onKeyDown` on overlay roots, but that approach fails when focus isn't on the overlay (common after a canvas click). Capture phase gives us deterministic first-look at the event without fighting focus state.
 
 ## DFT matrix example (to prove the loop)
 
@@ -150,11 +153,11 @@ Once this exists, the verification story is: ask Claude to scaffold it → see i
 - **MCP tldraw server**: `exec` for Claude-driven insertion, `get_canvas_state` for inspection, `save_checkpoint` / `read_checkpoint` as pre-flight safety net before destructive operations.
 - **`simple-git`** for commits/tags; **`zod`** for schemas.
 
-## Open risks to validate in Phase 0
+## Phase 0 risks — resolved during implementation
 
-1. **Does `shapeUtils` rebind on prop change, or do we need the `key` remount?** Build the smallest possible repro: two shape folders, add a third at runtime, confirm `editor.createShape({ type: 'third' })` succeeds. If not, use the `key={registryVersion}` remount.
-2. **How does MCP `exec` reach the editor?** The MCP instructions say `editor` is injected into the eval scope — confirm before adding any `window.__editor` glue. Skip the glue unless a concrete need appears.
-3. **Does `registerExternalContentHandler` handle custom MIME types, or must we hijack `'text'`?** Check the Drag and drop tray example's implementation during Phase 2.
+1. **`shapeUtils` rebind behavior.** We went with the `key={registryVersion}` remount as a belt-and-braces measure. Not proven at runtime yet — still worth a browser-side HMR test (add a new shape folder while the dev server is running and confirm `editor.createShape({ type: newId })` works).
+2. **MCP `exec` editor access.** MCP instructions confirm `editor` is injected into the eval scope. No `window.__editor` glue shipped.
+3. **`registerExternalContentHandler` custom MIME types.** **No** — `TLExternalContent` is a closed union. We fell back to native HTML5 drag-and-drop on a wrapper `div` (see "Catalog → canvas insertion").
 
 ## Verification
 
